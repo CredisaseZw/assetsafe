@@ -787,6 +787,14 @@ export function HirePurchaseForm({
                         ? companiesApi.searchBranches(q)
                         : individualsApi.searchIndividuals(q)
                     }
+                    commitFetchFn={
+                      watch('purchaser_type') === 'company'
+                        ? undefined
+                        : (q) =>
+                            individualsApi.searchIndividuals(q, {
+                              idLookup: true,
+                            })
+                    }
                     resolveSelection={(item) =>
                       watch('purchaser_type') === 'company'
                         ? companiesApi.resolveBranchSelection(item)

@@ -9,6 +9,7 @@ from django.test import SimpleTestCase, override_settings
 from apps.common.services.external_registry import (
     ExternalRegistryClient,
     looks_like_national_id,
+    looks_like_passport,
     merge_company_search_results,
     merge_individual_search_results,
     normalize_national_id,
@@ -53,11 +54,50 @@ COMPANY_PAYLOAD = {
     "court_records": [],
 }
 
+BIU_COMPANY_PAYLOAD = {
+    "id": 16,
+    "registered_name": "HUNYANI PAPER & PACKAGING (1997) LIMITED",
+    "trading_name": "HUNYANI PAPER & PACKAGING",
+    "registration_number": "827/7/1932",
+    "re_registration_number": "80995A0222026",
+    "date_of_incorporation": "1932-12-31",
+    "date_of_registration": "2026-02-04",
+    "location": "industrial",
+    "site_ownership": None,
+    "address_registered": "68 BIRMINGHAM ROAD SOUTHERTON HARARE ZIMBABWE",
+    "address_operations": None,
+    "email": (
+        "shella.lorimer@namzim.co.zw; taurai.kaverenga@hunyani.co.zw; "
+        "george.chinyama@hunyani.co.zw"
+    ),
+    "telephone_number": "024-2620161-5/620166-9",
+    "mobile_number": "077131349; 0772192289-90; 0772409738",
+    "website": None,
+    "is_address_registered_verified": True,
+    "overview": {
+        "id": 15,
+        "updated_by": None,
+        "trading_status": "active",
+        "legal_form": "pvt_ltd",
+        "number_of_employees": 500,
+    },
+}
+
 REGISTRY_SETTINGS = {
     "EXTERNAL_REGISTRY_BASE_URL": "https://registry.example.com/api",
     "EXTERNAL_REGISTRY_USERNAME": "lookup-user",
     "EXTERNAL_REGISTRY_TOKEN": "lookup-token",
     "EXTERNAL_REGISTRY_TIMEOUT": 5,
+    "BIU_COMPANY_BASE_URL": "https://biu.credi-safe.com/api",
+    "BIU_COMPANY_HEADER_NAME": "",
+    "BIU_COMPANY_HEADER_VALUE": "",
+    "BIU_COMPANY_TIMEOUT": 5,
+}
+
+BIU_SETTINGS = {
+    **REGISTRY_SETTINGS,
+    "BIU_COMPANY_HEADER_NAME": "X-Api-Key",
+    "BIU_COMPANY_HEADER_VALUE": "biu-secret",
 }
 
 
@@ -83,6 +123,21 @@ class LooksLikeNationalIdTests(SimpleTestCase):
         self.assertFalse(looks_like_national_id("Jane Doe"))
         self.assertFalse(looks_like_national_id(""))
         self.assertFalse(looks_like_national_id("22/75"))
+
+
+class LooksLikePassportTests(SimpleTestCase):
+    def test_accepts_passport_tokens(self):
+        self.assertTrue(looks_like_passport("AB1234567"))
+        self.assertTrue(looks_like_passport("FN123456"))
+        self.assertTrue(looks_like_passport("passport1"))
+
+    def test_rejects_names_and_national_ids(self):
+        self.assertFalse(looks_like_passport("Jane Doe"))
+        self.assertFalse(looks_like_passport("Jane"))
+        self.assertFalse(looks_like_passport("12345678A12"))
+        self.assertFalse(looks_like_passport("12-345678-A-12"))
+        self.assertFalse(looks_like_passport(""))
+        self.assertFalse(looks_like_passport("22/75"))
 
 
 class MergeSearchResultsTests(SimpleTestCase):
@@ -410,3 +465,122 @@ class ExternalRegistryClientTests(SimpleTestCase):
             mock_request.call_args.kwargs["params"],
             {"search": "22/75"},
         )
+
+    @patch("apps.common.services.external_registry.requests.request")
+    def test_search_individuals_passport_param(self, mock_request):
+        response = MagicMock()
+        response.raise_for_status = MagicMock()
+        response.json.return_value = {
+            "found": True,
+            "individual": {
+                "firstname": "PAT",
+                "surname": "PORT",
+                "national_id": "",
+                "passport": "AB1234567",
+                "mobile": None,
+                "address": None,
+            },
+        }
+        mock_request.return_value = response
+
+        results = ExternalRegistryClient().search_individuals("AB1234567")
+        self.assertEqual(len(results), 1)
+        self.assertEqual(
+            mock_request.call_args.kwargs["params"],
+            {"passport": "AB1234567"},
+        )
+        self.assertEqual(results[0]["identification_type"], "passport")
+        self.assertEqual(results[0]["identification_number"], "AB1234567")
+        self.assertEqual(results[0]["external_reference"], "AB1234567")
+
+
+@override_settings(**BIU_SETTINGS)
+class BiuCompanyClientTests(SimpleTestCase):
+    def test_is_biu_configured_requires_header(self):
+        client = ExternalRegistryClient()
+        self.assertTrue(client.is_biu_configured)
+
+    @override_settings(BIU_COMPANY_HEADER_VALUE="")
+    def test_biu_not_configured_without_header_value(self):
+        client = ExternalRegistryClient()
+        self.assertFalse(client.is_biu_configured)
+
+    @patch("apps.common.services.external_registry.requests.request")
+    def test_search_biu_companies_maps_payload(self, mock_request):
+        response = MagicMock()
+        response.raise_for_status = MagicMock()
+        response.json.return_value = BIU_COMPANY_PAYLOAD
+        mock_request.return_value = response
+
+        results = ExternalRegistryClient().search_biu_companies("80995A0222026")
+
+        mock_request.assert_called_once()
+        self.assertEqual(
+            mock_request.call_args.args[:2],
+            ("GET", "https://biu.credi-safe.com/api/retrieve-company/"),
+        )
+        self.assertEqual(
+            mock_request.call_args.kwargs["params"],
+            {"search": "80995A0222026"},
+        )
+        self.assertEqual(
+            mock_request.call_args.kwargs["headers"]["X-Api-Key"],
+            "biu-secret",
+        )
+
+        self.assertEqual(len(results), 1)
+        branch = results[0]
+        self.assertEqual(branch["source"], "external")
+        self.assertEqual(branch["external_reference"], "80995A0222026")
+        self.assertEqual(
+            branch["branch_name"],
+            "HUNYANI PAPER & PACKAGING (1997) LIMITED",
+        )
+        company = branch["company"]
+        self.assertEqual(company["registration_number"], "827/7/1932")
+        self.assertEqual(company["external_reference"], "80995A0222026")
+        self.assertEqual(company["re_registration_number"], "80995A0222026")
+        self.assertEqual(company["legal_status"], "private")
+        self.assertEqual(company["trading_status"], "ACTIVE")
+        self.assertEqual(company["date_of_incorporation"], "1932-12-31")
+        self.assertEqual(company["date_of_registration"], "2026-02-04")
+        self.assertEqual(branch["email"], "shella.lorimer@namzim.co.zw")
+        self.assertEqual(branch["phone"], "077131349")
+        self.assertEqual(
+            branch["_street_address"],
+            "68 BIRMINGHAM ROAD SOUTHERTON HARARE ZIMBABWE",
+        )
+
+    @patch("apps.common.services.external_registry.requests.request")
+    def test_get_company_branch_falls_back_to_biu(self, mock_request):
+        lookup_miss = MagicMock()
+        lookup_miss.raise_for_status = MagicMock()
+        lookup_miss.json.return_value = {"found": False, "company": None}
+
+        biu_hit = MagicMock()
+        biu_hit.raise_for_status = MagicMock()
+        biu_hit.json.return_value = BIU_COMPANY_PAYLOAD
+
+        mock_request.side_effect = [lookup_miss, biu_hit]
+
+        record = ExternalRegistryClient().get_company_branch("80995A0222026")
+        self.assertIsNotNone(record)
+        self.assertEqual(record["external_reference"], "80995A0222026")
+        self.assertEqual(record["company"]["registration_number"], "827/7/1932")
+
+    def test_merge_dedupes_biu_and_lookup_by_registration_number(self):
+        lookup_row = {
+            "id": None,
+            "source": "external",
+            "external_reference": "827/7/1932",
+            "branch_name": "HUNYANI",
+            "company": {
+                "registration_number": "827/7/1932",
+                "registration_name": "HUNYANI",
+                "external_reference": "FNC-1",
+            },
+        }
+        biu_row = ExternalRegistryClient()._map_biu_company(BIU_COMPANY_PAYLOAD)
+        merged = merge_company_search_results([], [lookup_row, biu_row])
+        self.assertEqual(len(merged), 1)
+        self.assertEqual(merged[0]["company"]["registration_number"], "827/7/1932")

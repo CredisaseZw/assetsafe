@@ -101,6 +101,12 @@ export function ClientCreateForm({
               ? companiesApi.searchBranches(q)
               : individualsApi.searchIndividuals(q)
           }
+          commitFetchFn={
+            entityType === 'company'
+              ? undefined
+              : (q) =>
+                  individualsApi.searchIndividuals(q, { idLookup: true })
+          }
           resolveSelection={(item) =>
             entityType === 'company'
               ? companiesApi.resolveBranchSelection(item)

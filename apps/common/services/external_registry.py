@@ -16,6 +16,19 @@ logger = logging.getLogger(__name__)
 # Accepted input forms include 12345678A12, 082047823Q29, 12-345678-A-12, 08-2047823-Q-29.
 NATIONAL_ID_PATTERN = re.compile(r"^\d{2}\d{6,7}[A-Z]\d{2}$")
 
+# Passport-like single token: 5–20 letters/digits, not a multi-word name.
+PASSPORT_PATTERN = re.compile(r"^[A-Za-z0-9]{5,20}$")
+
+LEGAL_FORM_MAP = {
+    "pvt_ltd": "private",
+    "private": "private",
+    "public": "public",
+    "plc": "public",
+    "ngo": "ngo",
+    "government": "government",
+    "gov": "government",
+}
+
 
 def normalize_national_id(query: str) -> str:
     """Strip separators/spaces and uppercase for national-id comparison and lookup."""
@@ -25,6 +38,14 @@ def normalize_national_id(query: str) -> str:
 def looks_like_national_id(query: str) -> bool:
     """Return True when query is a Zimbabwe national-id-like token (not a name search)."""
     return bool(NATIONAL_ID_PATTERN.match(normalize_national_id(query)))
+
+
+def looks_like_passport(query: str) -> bool:
+    """Return True when query is a single passport-like token (not a name or national ID)."""
+    token = (query or "").strip()
+    if not token or " " in token or looks_like_national_id(token):
+        return False
+    return bool(PASSPORT_PATTERN.match(token))
 
 
 def primary_address_from_street(street: str | None) -> dict[str, Any] | None:
@@ -160,6 +181,7 @@ def merge_company_search_results(
             row.get("external_reference"),
             company.get("external_reference"),
             company.get("fins_number"),
+            company.get("re_registration_number"),
         ):
             ref = str(key or "").strip().lower()
             if ref:
@@ -177,6 +199,7 @@ def merge_company_search_results(
                 row.get("external_reference"),
                 company.get("external_reference"),
                 company.get("fins_number"),
+                company.get("re_registration_number"),
             )
             if v
         }
@@ -196,6 +219,7 @@ def merge_company_search_results(
                         local.get("external_reference"),
                         local_company.get("external_reference"),
                         local_company.get("fins_number"),
+                        local_company.get("re_registration_number"),
                     )
                     if v
                 }
@@ -210,6 +234,37 @@ def merge_company_search_results(
     return merged
 
 
+def _first_email(value: Any) -> str | None:
+    text = str(value or "").strip()
+    if not text:
+        return None
+    return text.split(";")[0].strip() or None
+
+
+def _first_phone(value: Any, *, max_len: int = 20) -> str | None:
+    text = str(value or "").strip()
+    if not text:
+        return None
+    # Prefer semicolon / slash segments; take first non-empty token.
+    for part in re.split(r"[;/]", text):
+        token = part.strip()
+        if token:
+            return token[:max_len]
+    return text[:max_len]
+
+
+def _map_legal_form(value: Any) -> str:
+    key = str(value or "").strip().lower().replace(" ", "_").replace("-", "_")
+    return LEGAL_FORM_MAP.get(key, "private")
+
+
+def _map_trading_status(value: Any) -> str | None:
+    text = str(value or "").strip()
+    if not text:
+        return None
+    return text.upper().replace(" ", "_")
+
+
 class ExternalRegistryClient:
     """HTTP client for external lookup-person / lookup-company endpoints."""
 
@@ -221,15 +276,38 @@ class ExternalRegistryClient:
         self.token = getattr(settings, "EXTERNAL_REGISTRY_TOKEN", "") or ""
         self.timeout = getattr(settings, "EXTERNAL_REGISTRY_TIMEOUT", 10)
 
+        self.biu_base_url = (
+            getattr(settings, "BIU_COMPANY_BASE_URL", "") or ""
+        ).rstrip("/")
+        self.biu_header_name = (
+            getattr(settings, "BIU_COMPANY_HEADER_NAME", "") or ""
+        ).strip()
+        self.biu_header_value = (
+            getattr(settings, "BIU_COMPANY_HEADER_VALUE", "") or ""
+        ).strip()
+        self.biu_timeout = getattr(settings, "BIU_COMPANY_TIMEOUT", 10)
+
     @property
     def is_configured(self) -> bool:
         return bool(self.base_url and self.username and self.token)
+
+    @property
+    def is_biu_configured(self) -> bool:
+        return bool(
+            self.biu_base_url and self.biu_header_name and self.biu_header_value
+        )
 
     def _headers(self) -> dict[str, str]:
         return {
             "Accept": "application/json",
             "Username": self.username,
             "Token": self.token,
+        }
+
+    def _biu_headers(self) -> dict[str, str]:
+        return {
+            "Accept": "application/json",
+            self.biu_header_name: self.biu_header_value,
         }
 
     def _request(self, method: str, path: str, **kwargs) -> Any | None:
@@ -253,10 +331,41 @@ class ExternalRegistryClient:
             )
             return None
 
+    def _biu_request(self, method: str, path: str, **kwargs) -> Any | None:
+        if not self.is_biu_configured:
+            return None
+
+        url = f"{self.biu_base_url}{path}"
+        try:
+            response = requests.request(
+                method,
+                url,
+                headers=self._biu_headers(),
+                timeout=self.biu_timeout,
+                **kwargs,
+            )
+            response.raise_for_status()
+            return response.json()
+        except requests.RequestException as exc:
+            logger.warning(
+                "BIU company request failed (%s %s): %s", method, url, exc
+            )
+            return None
+
     @staticmethod
-    def _map_individual(remote: dict[str, Any]) -> dict[str, Any]:
+    def _map_individual(
+        remote: dict[str, Any],
+        *,
+        identification_type: str = "national_id",
+        identification_number: str | None = None,
+    ) -> dict[str, Any]:
         """Normalize lookup-person into slim SearchOption-compatible fields."""
         national_id = str(remote.get("national_id") or "").strip()
+        id_number = (
+            (identification_number or "").strip()
+            or national_id
+            or str(remote.get("passport") or remote.get("passport_number") or "").strip()
+        )
         address_text = remote.get("address")
         if address_text is not None:
             address_text = str(address_text).strip() or None
@@ -268,11 +377,12 @@ class ExternalRegistryClient:
             "id": None,
             "first_name": remote.get("firstname") or "",
             "last_name": remote.get("surname") or "",
-            "identification_number": national_id,
+            "identification_number": id_number,
+            "identification_type": identification_type,
             "phone": phone,
             "email": email,
             "source": "external",
-            "external_reference": national_id,
+            "external_reference": id_number,
             # Import-only; stripped from public search contract.
             "_street_address": address_text,
         }
@@ -319,22 +429,104 @@ class ExternalRegistryClient:
             "_street_address": street,
         }
 
-    def search_individuals(self, query: str) -> list[dict[str, Any]]:
-        if not looks_like_national_id(query):
-            return []
+    @staticmethod
+    def _map_biu_company(remote: dict[str, Any]) -> dict[str, Any] | None:
+        """Normalize CrediSafe retrieve-company into SearchOption-compatible fields."""
+        registered_name = str(remote.get("registered_name") or "").strip()
+        registration_number = str(remote.get("registration_number") or "").strip()
+        if not registered_name and not registration_number:
+            return None
 
-        national_id = normalize_national_id(query)
-        payload = self._request(
-            "GET",
-            "/lookup-person/",
-            params={"national_id": national_id},
+        re_registration = str(remote.get("re_registration_number") or "").strip()
+        trading_name = remote.get("trading_name")
+        if trading_name is not None:
+            trading_name = str(trading_name).strip() or None
+
+        street = (
+            str(remote.get("address_registered") or "").strip()
+            or str(remote.get("address_operations") or "").strip()
+            or None
         )
-        if not isinstance(payload, dict) or not payload.get("found"):
-            return []
-        individual = payload.get("individual")
-        if not isinstance(individual, dict):
-            return []
-        return [self._map_individual(individual)]
+        email = _first_email(remote.get("email"))
+        phone = _first_phone(remote.get("mobile_number")) or _first_phone(
+            remote.get("telephone_number")
+        )
+
+        overview = remote.get("overview") if isinstance(remote.get("overview"), dict) else {}
+        legal_status = _map_legal_form(overview.get("legal_form"))
+        trading_status = _map_trading_status(overview.get("trading_status"))
+
+        display_name = registered_name or "Unknown Company"
+        # Prefer re-registration for searchable external ref so import can re-fetch.
+        searchable_ref = re_registration or registration_number or display_name
+        identity_ref = re_registration or searchable_ref
+
+        company = {
+            "registration_number": registration_number or None,
+            "registration_name": display_name,
+            "trading_name": trading_name,
+            "external_reference": identity_ref,
+            "re_registration_number": re_registration or None,
+            "legal_status": legal_status,
+            "date_of_incorporation": remote.get("date_of_incorporation") or None,
+            "date_of_registration": remote.get("date_of_registration") or None,
+            "trading_status": trading_status,
+        }
+        return {
+            "id": None,
+            "branch_name": display_name,
+            "is_headquarters": True,
+            "company": company,
+            "email": email,
+            "phone": phone,
+            "external_reference": searchable_ref,
+            "source": "external",
+            "_street_address": street,
+        }
+
+    def search_individuals(self, query: str) -> list[dict[str, Any]]:
+        token = (query or "").strip()
+        if looks_like_national_id(token):
+            national_id = normalize_national_id(token)
+            payload = self._request(
+                "GET",
+                "/lookup-person/",
+                params={"national_id": national_id},
+            )
+            if not isinstance(payload, dict) or not payload.get("found"):
+                return []
+            individual = payload.get("individual")
+            if not isinstance(individual, dict):
+                return []
+            return [
+                self._map_individual(
+                    individual,
+                    identification_type="national_id",
+                    identification_number=national_id,
+                )
+            ]
+
+        if looks_like_passport(token):
+            passport = token.upper()
+            payload = self._request(
+                "GET",
+                "/lookup-person/",
+                params={"passport": passport},
+            )
+            if not isinstance(payload, dict) or not payload.get("found"):
+                return []
+            individual = payload.get("individual")
+            if not isinstance(individual, dict):
+                return []
+            return [
+                self._map_individual(
+                    individual,
+                    identification_type="passport",
+                    identification_number=passport,
+                )
+            ]
+
+        return []
 
     def search_companies(self, query: str) -> list[dict[str, Any]]:
         payload = self._request(
@@ -349,21 +541,78 @@ class ExternalRegistryClient:
             return []
         return [self._map_company_branch(company)]
 
+    def search_biu_companies(self, query: str) -> list[dict[str, Any]]:
+        """Search CrediSafe BIU retrieve-company (returns the company object directly)."""
+        q = (query or "").strip()
+        if not q:
+            return []
+        payload = self._biu_request(
+            "GET",
+            "/retrieve-company/",
+            params={"search": q},
+        )
+        if not isinstance(payload, dict):
+            return []
+        mapped = self._map_biu_company(payload)
+        return [mapped] if mapped else []
+
     def get_individual(self, external_reference: str) -> dict[str, Any] | None:
+        ref = (external_reference or "").strip()
+        if not ref:
+            return None
+
+        if looks_like_national_id(ref):
+            national_id = normalize_national_id(ref)
+            payload = self._request(
+                "GET",
+                "/lookup-person/",
+                params={"national_id": national_id},
+            )
+            if not isinstance(payload, dict) or not payload.get("found"):
+                return None
+            individual = payload.get("individual")
+            if not isinstance(individual, dict):
+                return None
+            return self._map_individual(
+                individual,
+                identification_type="national_id",
+                identification_number=national_id,
+            )
+
+        # Passport / other external refs
         payload = self._request(
             "GET",
             "/lookup-person/",
-            params={"national_id": external_reference},
+            params={"passport": ref.upper()},
         )
         if not isinstance(payload, dict) or not payload.get("found"):
-            return None
+            # Fallback for older national-id refs stored without separators.
+            payload = self._request(
+                "GET",
+                "/lookup-person/",
+                params={"national_id": ref},
+            )
+            if not isinstance(payload, dict) or not payload.get("found"):
+                return None
+            individual = payload.get("individual")
+            if not isinstance(individual, dict):
+                return None
+            return self._map_individual(
+                individual,
+                identification_type="national_id",
+                identification_number=ref,
+            )
         individual = payload.get("individual")
         if not isinstance(individual, dict):
             return None
-        return self._map_individual(individual)
+        return self._map_individual(
+            individual,
+            identification_type="passport",
+            identification_number=ref.upper(),
+        )
 
     def get_company_branch(self, external_reference: str) -> dict[str, Any] | None:
-        """Re-fetch via lookup-company using reg number/name (or other searchable ref)."""
+        """Re-fetch via lookup-company, then CrediSafe retrieve-company."""
         ref = (external_reference or "").strip()
         if not ref:
             return None
@@ -388,7 +637,9 @@ class ExternalRegistryClient:
             company = payload.get("company")
             if isinstance(company, dict):
                 return self._map_company_branch(company)
-        return None
+
+        biu_rows = self.search_biu_companies(ref)
+        return biu_rows[0] if biu_rows else None
 
     def get_company(self, external_reference: str) -> dict[str, Any] | None:
         """Alias kept for import services — external_reference is fins/registration id."""

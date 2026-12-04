@@ -40,6 +40,28 @@ COMPANY_MAPPED = {
     },
 }
 
+BIU_COMPANY_MAPPED = {
+    "id": None,
+    "source": "external",
+    "external_reference": "80995A0222026",
+    "branch_name": "HUNYANI PAPER & PACKAGING (1997) LIMITED",
+    "is_headquarters": True,
+    "email": "shella.lorimer@namzim.co.zw",
+    "phone": "077131349",
+    "_street_address": "68 BIRMINGHAM ROAD SOUTHERTON HARARE ZIMBABWE",
+    "company": {
+        "registration_number": "827/7/1932",
+        "registration_name": "HUNYANI PAPER & PACKAGING (1997) LIMITED",
+        "trading_name": "HUNYANI PAPER & PACKAGING",
+        "external_reference": "80995A0222026",
+        "re_registration_number": "80995A0222026",
+        "legal_status": "private",
+        "date_of_incorporation": "1932-12-31",
+        "date_of_registration": "2026-02-04",
+        "trading_status": "ACTIVE",
+    },
+}
+
 PERSON_MAPPED = {
     "id": None,
     "source": "external",
@@ -83,6 +105,41 @@ class ExternalCompanyImportAddressTests(TestCase):
         self.assertIsNotNone(address)
         self.assertEqual(address.street_address, "club chambers")
         self.assertIsNone(address.suburb_id)
+
+    @patch("apps.companies.services.external_import.ExternalRegistryClient")
+    def test_import_biu_company_maps_profile_fields(self, mock_client_cls):
+        mock_client_cls.return_value.get_company_branch.return_value = (
+            BIU_COMPANY_MAPPED
+        )
+
+        branch = import_external_company("80995A0222026", created_by=self.user)
+
+        company = branch.company
+        self.assertEqual(company.registration_number, "827/7/1932")
+        self.assertEqual(company.external_reference, "80995A0222026")
+        self.assertEqual(company.legal_status, "private")
+        self.assertEqual(str(company.date_of_incorporation), "1932-12-31")
+        self.assertEqual(branch.email, "shella.lorimer@namzim.co.zw")
+        self.assertEqual(branch.phone, "077131349")
+
+        profile = company.profile
+        self.assertEqual(profile.email, "shella.lorimer@namzim.co.zw")
+        self.assertEqual(profile.mobile_phone, "077131349")
+        self.assertEqual(profile.trading_status, "ACTIVE")
+        self.assertEqual(str(profile.registration_date), "2026-02-04")
+
+        ct = ContentType.objects.get_for_model(CompanyBranch)
+        address = Address.objects.filter(
+            content_type=ct,
+            object_id=branch.pk,
+            address_type="physical",
+            is_primary=True,
+        ).first()
+        self.assertIsNotNone(address)
+        self.assertEqual(
+            address.street_address,
+            "68 BIRMINGHAM ROAD SOUTHERTON HARARE ZIMBABWE",
+        )
 
 
 @override_settings(**REGISTRY_SETTINGS)

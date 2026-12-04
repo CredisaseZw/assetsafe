@@ -44,9 +44,13 @@ def external_registry_lookup(request):
                 "and EXTERNAL_REGISTRY_TOKEN.",
             )
         elif not query:
-            messages.error(request, "Enter a national ID or company search term.")
+            messages.error(
+                request, "Enter a national ID, passport, or company search term."
+            )
         elif lookup_type == "company":
             rows = client.search_companies(query)
+            if client.is_biu_configured:
+                rows = rows + client.search_biu_companies(query)
             if not rows:
                 messages.warning(request, "No company found for that search.")
             else:
@@ -57,7 +61,7 @@ def external_registry_lookup(request):
                 messages.warning(
                     request,
                     "No person found. Use a Zimbabwe national ID "
-                    "(e.g. 12-345678-A-12).",
+                    "(e.g. 12-345678-A-12) or passport number.",
                 )
             else:
                 context["result"] = {"kind": "person", "rows": rows}

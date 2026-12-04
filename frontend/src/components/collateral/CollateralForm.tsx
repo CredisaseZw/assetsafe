@@ -753,6 +753,14 @@ export function CollateralForm({
                         ? companiesApi.searchBranches(q)
                         : individualsApi.searchIndividuals(q)
                     }
+                    commitFetchFn={
+                      watch('debtor_type') === 'company'
+                        ? undefined
+                        : (q) =>
+                            individualsApi.searchIndividuals(q, {
+                              idLookup: true,
+                            })
+                    }
                     resolveSelection={(item) =>
                       watch('debtor_type') === 'company'
                         ? companiesApi.resolveBranchSelection(item)

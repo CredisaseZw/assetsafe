@@ -94,6 +94,14 @@ EXTERNAL_REGISTRY_USERNAME = os.getenv("EXTERNAL_REGISTRY_USERNAME", "")
 EXTERNAL_REGISTRY_TOKEN = os.getenv("EXTERNAL_REGISTRY_TOKEN", "")
 EXTERNAL_REGISTRY_TIMEOUT = getenv_int("EXTERNAL_REGISTRY_TIMEOUT", 10)
 
+# CrediSafe BIU company retrieve (optional — second company source)
+BIU_COMPANY_BASE_URL = os.getenv(
+    "BIU_COMPANY_BASE_URL", "https://biu.credi-safe.com/api"
+)
+BIU_COMPANY_HEADER_NAME = os.getenv("BIU_COMPANY_HEADER_NAME", "")
+BIU_COMPANY_HEADER_VALUE = os.getenv("BIU_COMPANY_HEADER_VALUE", "")
+BIU_COMPANY_TIMEOUT = getenv_int("BIU_COMPANY_TIMEOUT", 10)
+
 
 # SECURITY WARNING: don't run with debug turned on in production!
 DEBUG = os.getenv("DEBUG") == "True"

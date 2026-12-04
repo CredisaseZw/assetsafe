@@ -675,6 +675,14 @@ export function AssetRegistryForm({
                       ? companiesApi.searchBranches(q)
                       : individualsApi.searchIndividuals(q)
                   }
+                  commitFetchFn={
+                    watch('owner_type') === 'company'
+                      ? undefined
+                      : (q) =>
+                          individualsApi.searchIndividuals(q, {
+                            idLookup: true,
+                          })
+                  }
                   resolveSelection={async (item) => {
                     const ownerType = watch('owner_type');
                     let id: number;
@@ -1215,6 +1223,14 @@ export function AssetRegistryForm({
                               ? companiesApi.searchBranches(q)
                               : individualsApi.searchIndividuals(q)
                           }
+                          commitFetchFn={
+                            currentCustodianType === 'company'
+                              ? undefined
+                              : (q) =>
+                                  individualsApi.searchIndividuals(q, {
+                                    idLookup: true,
+                                  })
+                          }
                           resolveSelection={applyCustodianSelection}
                           createLabel={
                             currentCustodianType === 'company'
@@ -1310,6 +1326,9 @@ export function AssetRegistryForm({
                     displayLabel={guarantorName}
                     value={guarantorSelectedId}
                     fetchFn={(q) => individualsApi.searchIndividuals(q)}
+                    commitFetchFn={(q) =>
+                      individualsApi.searchIndividuals(q, { idLookup: true })
+                    }
                     resolveSelection={applyGuarantorSelection}
                     onChange={clearGuarantorSelection}
                     onCreateNew={() => setAddGuarantorOpen(true)}
@@ -1323,6 +1342,9 @@ export function AssetRegistryForm({
                     displayLabel={guarantorIdentification}
                     value={guarantorSelectedId}
                     fetchFn={(q) => individualsApi.searchIndividuals(q)}
+                    commitFetchFn={(q) =>
+                      individualsApi.searchIndividuals(q, { idLookup: true })
+                    }
                     resolveSelection={applyGuarantorSelection}
                     onChange={clearGuarantorSelection}
                     onCreateNew={() => setAddGuarantorOpen(true)}

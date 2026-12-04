@@ -70,10 +70,43 @@ def ensure_branch_street_address(branch: CompanyBranch, street: str | None) -> N
     )
 
 
+def _backfill_profile_extras(
+    company: Company,
+    company_data: dict,
+    *,
+    email: str | None,
+    mobile: str | None,
+) -> None:
+    trading_status = company_data.get("trading_status")
+    registration_date = company_data.get("date_of_registration")
+    if not (email or mobile or trading_status or registration_date):
+        return
+
+    profile, _ = CompanyProfile.objects.get_or_create(company=company)
+    profile_updates: list[str] = []
+    if email and not (profile.email or "").strip():
+        profile.email = email
+        profile_updates.append("email")
+    if mobile and not (profile.mobile_phone or "").strip():
+        profile.mobile_phone = mobile
+        profile_updates.append("mobile_phone")
+    if trading_status and not (profile.trading_status or "").strip():
+        valid = {c[0] for c in CompanyProfile.TRADING_STATUS_CHOICES}
+        if trading_status in valid:
+            profile.trading_status = trading_status
+            profile_updates.append("trading_status")
+    if registration_date and not profile.registration_date:
+        profile.registration_date = registration_date
+        profile_updates.append("registration_date")
+    if profile_updates:
+        profile.save(update_fields=profile_updates)
+
+
 def _backfill_branch_from_lookup(
     branch: CompanyBranch | None,
     *,
     company: Company,
+    company_data: dict,
     street: str | None,
     email: str | None,
     mobile: str | None,
@@ -91,24 +124,22 @@ def _backfill_branch_from_lookup(
     if update_fields:
         branch.save(update_fields=update_fields)
 
-    if email or mobile:
-        profile, _ = CompanyProfile.objects.get_or_create(company=company)
-        profile_updates: list[str] = []
-        if email and not (profile.email or "").strip():
-            profile.email = email
-            profile_updates.append("email")
-        if mobile and not (profile.mobile_phone or "").strip():
-            profile.mobile_phone = mobile
-            profile_updates.append("mobile_phone")
-        if profile_updates:
-            profile.save(update_fields=profile_updates)
+    _backfill_profile_extras(
+        company, company_data, email=email, mobile=mobile
+    )
+
+    # Backfill incorporation date when missing.
+    doi = company_data.get("date_of_incorporation")
+    if doi and not company.date_of_incorporation:
+        company.date_of_incorporation = doi
+        company.save(update_fields=["date_of_incorporation"])
 
     ensure_branch_street_address(branch, street)
     return branch
 
 
 def import_external_company(external_reference: str, *, created_by=None) -> CompanyBranch:
-    """Import a company via registration name/number from lookup-company."""
+    """Import a company via registration name/number from lookup-company or BIU."""
     client = ExternalRegistryClient()
     payload = client.get_company_branch(external_reference)
     if not payload:
@@ -118,6 +149,7 @@ def import_external_company(external_reference: str, *, created_by=None) -> Comp
     company_ext_ref = str(
         company_data.get("fins_number")
         or company_data.get("external_reference")
+        or company_data.get("re_registration_number")
         or company_data.get("id")
         or external_reference
         or ""
@@ -139,6 +171,7 @@ def import_external_company(external_reference: str, *, created_by=None) -> Comp
                 _backfill_branch_from_lookup(
                     hq,
                     company=existing_company,
+                    company_data=company_data,
                     street=street,
                     email=email,
                     mobile=mobile,
@@ -164,6 +197,7 @@ def import_external_company(external_reference: str, *, created_by=None) -> Comp
                 _backfill_branch_from_lookup(
                     hq,
                     company=by_reg,
+                    company_data=company_data,
                     street=street,
                     email=email,
                     mobile=mobile,
@@ -194,12 +228,21 @@ def import_external_company(external_reference: str, *, created_by=None) -> Comp
             company.updated_by = created_by
         company.save()
 
-        if email or mobile:
-            CompanyProfile.objects.create(
-                company=company,
-                email=email,
-                mobile_phone=mobile,
-            )
+        trading_status = company_data.get("trading_status")
+        registration_date = company_data.get("date_of_registration")
+        if email or mobile or trading_status or registration_date:
+            profile_kwargs: dict = {
+                "company": company,
+                "email": email,
+                "mobile_phone": mobile,
+            }
+            if trading_status:
+                valid = {c[0] for c in CompanyProfile.TRADING_STATUS_CHOICES}
+                if trading_status in valid:
+                    profile_kwargs["trading_status"] = trading_status
+            if registration_date:
+                profile_kwargs["registration_date"] = registration_date
+            CompanyProfile.objects.create(**profile_kwargs)
 
         company.auto_create_hq_branch()
 

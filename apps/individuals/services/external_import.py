@@ -115,12 +115,16 @@ def import_external_individual(external_reference: str, *, created_by=None) -> I
 
     first_name = payload.get("first_name") or payload.get("firstname") or "Unknown"
     last_name = payload.get("last_name") or payload.get("surname") or "Unknown"
+    identification_type = payload.get("identification_type") or "national_id"
+    valid_id_types = {c[0] for c in Individual.IDENTIFICATION_TYPES}
+    if identification_type not in valid_id_types:
+        identification_type = "national_id"
 
     with transaction.atomic():
         individual = Individual(
             first_name=first_name,
             last_name=last_name,
-            identification_type=payload.get("identification_type") or "national_id",
+            identification_type=identification_type,
             identification_number=identification_number or external_reference,
             email=payload.get("email"),
             date_of_birth=payload.get("date_of_birth") or payload.get("dob"),

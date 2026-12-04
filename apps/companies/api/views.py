@@ -454,6 +454,7 @@ class CompanyBranchViewSet(BaseViewSet):
                 | Q(company__trading_name__icontains=search_term)
                 | Q(company__registration_name__icontains=search_term)
                 | Q(company__registration_number__icontains=search_term)
+                | Q(company__external_reference__icontains=search_term)
             )
             .select_related("company")[:25]
         )
@@ -465,7 +466,9 @@ class CompanyBranchViewSet(BaseViewSet):
         external_results: list = []
         client = ExternalRegistryClient()
         if client.is_configured:
-            external_results = client.search_companies(search_term)
+            external_results.extend(client.search_companies(search_term))
+        if client.is_biu_configured:
+            external_results.extend(client.search_biu_companies(search_term))
 
         merged = merge_company_search_results(local_results, external_results)
         return self._create_rendered_response(merged)

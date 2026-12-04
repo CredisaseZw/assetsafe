@@ -95,13 +95,23 @@ function primaryAddressRecord(addresses: unknown): unknown {
 }
 
 export const individualsApi = {
-  /** GET /api/individuals/search/?search=... */
-  searchIndividuals: async (query: string): Promise<SearchOption[]> => {
+  /**
+   * GET /api/individuals/search/?search=...
+   * Pass idLookup to also query the external person registry (national ID / passport).
+   */
+  searchIndividuals: async (
+    query: string,
+    opts?: { idLookup?: boolean },
+  ): Promise<SearchOption[]> => {
     const term = query.trim();
     if (!term) return [];
 
     const { data } = await axiosInstance.get<unknown>('/individuals/search/', {
-      params: { search: term, q: term },
+      params: {
+        search: term,
+        q: term,
+        ...(opts?.idLookup ? { id_lookup: 1 } : {}),
+      },
     });
 
     return unwrapSearchList(data).map((row) =>

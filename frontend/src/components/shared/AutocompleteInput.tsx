@@ -21,6 +21,11 @@ interface Props {
   onChange?: (v: number) => void;
   onBlur?: () => void;
   fetchFn: (q: string) => Promise<SearchOption[]>;
+  /**
+   * Optional second search fired on Enter or blur (e.g. external national ID /
+   * passport lookup). Live typing continues to use fetchFn only.
+   */
+  commitFetchFn?: (q: string) => Promise<SearchOption[]>;
   onCreateNew?: (query: string) => void;
   createLabel?: string;
   resolveSelection?: (item: SearchOption) => Promise<number>;
@@ -43,6 +48,7 @@ export function AutocompleteInput({
   onChange,
   onBlur,
   fetchFn,
+  commitFetchFn,
   onCreateNew,
   createLabel = 'Create',
   resolveSelection,
@@ -53,7 +59,11 @@ export function AutocompleteInput({
   const [query, setQuery] = useState(displayLabel ?? '');
   const [showList, setShowList] = useState(false);
   const [selecting, setSelecting] = useState(false);
+  const [committing, setCommitting] = useState(false);
+  const [commitItems, setCommitItems] = useState<SearchOption[] | null>(null);
+  const [commitError, setCommitError] = useState(false);
   const containerRef = useRef<HTMLDivElement | null>(null);
+  const lastCommitQuery = useRef<string>('');
 
   useEffect(() => {
     if (displayLabel !== undefined) {
@@ -62,7 +72,7 @@ export function AutocompleteInput({
   }, [displayLabel]);
 
   const {
-    data: items = [],
+    data: liveItems = [],
     isFetching,
     isError,
     enabled: searchEnabled,
@@ -82,10 +92,49 @@ export function AutocompleteInput({
   }, []);
 
   const trimmed = query.trim();
+  const items = commitItems ?? liveItems;
   const showPanel = showList && trimmed.length > 0;
-  const isBusy = isFetching || selecting || externalLoading;
+  const isBusy = isFetching || selecting || committing || externalLoading;
   const isEmptyState =
-    searchEnabled && !isBusy && !isError && items.length === 0;
+    searchEnabled && !isBusy && !isError && !commitError && items.length === 0;
+
+  const runCommitLookup = async (opts?: { fromBlur?: boolean }) => {
+    if (!commitFetchFn) return;
+    const term = query.trim();
+    if (term.length < minChars) return;
+    if (committing) return;
+    if (lastCommitQuery.current === term && commitItems !== null) return;
+    // Already bound to a selection showing that label — skip remote re-lookup.
+    if (
+      value &&
+      displayLabel &&
+      term === String(displayLabel).trim()
+    ) {
+      return;
+    }
+
+    setCommitting(true);
+    setCommitError(false);
+    if (!opts?.fromBlur) {
+      setShowList(true);
+    }
+    try {
+      const results = await commitFetchFn(term);
+      lastCommitQuery.current = term;
+      setCommitItems(results);
+      if (results.length > 0) {
+        setShowList(true);
+      }
+    } catch {
+      setCommitError(true);
+      setCommitItems([]);
+      if (!opts?.fromBlur) {
+        setShowList(true);
+      }
+    } finally {
+      setCommitting(false);
+    }
+  };
 
   const handleSelect = async (item: SearchOption) => {
     setSelecting(true);
@@ -98,6 +147,7 @@ export function AutocompleteInput({
       }
       setQuery(selectionDisplay ? selectionDisplay(item) : item.name);
       setShowList(false);
+      setCommitItems(null);
       onChange?.(resolvedId);
     } finally {
       setSelecting(false);
@@ -119,12 +169,28 @@ export function AutocompleteInput({
           onChange={(e) => {
             setQuery(e.target.value);
             setShowList(true);
+            setCommitItems(null);
+            lastCommitQuery.current = '';
+            setCommitError(false);
             if (!e.target.value.trim() && value) {
               onChange?.(0);
             }
           }}
           onFocus={() => setShowList(true)}
-          onBlur={onBlur}
+          onBlur={() => {
+            onBlur?.();
+            if (commitFetchFn) {
+              // Suggestion buttons use mousedown preventDefault so blur only
+              // fires when focus leaves without selecting a row.
+              void runCommitLookup({ fromBlur: true });
+            }
+          }}
+          onKeyDown={(e) => {
+            if (e.key === 'Enter' && commitFetchFn) {
+              e.preventDefault();
+              void runCommitLookup();
+            }
+          }}
           placeholder={placeholder}
           autoComplete="off"
           className={formControlClassName({ error: Boolean(error) })}
@@ -147,11 +213,13 @@ export function AutocompleteInput({
             <div className="p-2 text-sm text-slate-500">
               {selecting
                 ? 'Loading...'
-                : externalLoading
-                  ? loadingLabel
-                  : 'Searching...'}
+                : committing
+                  ? 'Looking up...'
+                  : externalLoading
+                    ? loadingLabel
+                    : 'Searching...'}
             </div>
-          ) : isError ? (
+          ) : isError || commitError ? (
             <div className="p-2 text-sm text-red-500">
               Search failed. Please try again.
             </div>

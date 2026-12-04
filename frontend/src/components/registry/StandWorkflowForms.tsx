@@ -340,6 +340,12 @@ export function StandOwnershipChangeForm({
                     ? companiesApi.searchBranches(q)
                     : individualsApi.searchIndividuals(q)
                 }
+                commitFetchFn={
+                  newOwnerType === 'company'
+                    ? undefined
+                    : (q) =>
+                        individualsApi.searchIndividuals(q, { idLookup: true })
+                }
                 resolveSelection={applyNewOwnerSelection}
                 selectionDisplay={(item) => partyIdRegDisplay(item, newOwnerType)}
                 onCreateNew={() =>
@@ -652,6 +658,12 @@ export function StandSaleTransitionForm({
                   purchaserType === 'company'
                     ? companiesApi.searchBranches(q)
                     : individualsApi.searchIndividuals(q)
+                }
+                commitFetchFn={
+                  purchaserType === 'company'
+                    ? undefined
+                    : (q) =>
+                        individualsApi.searchIndividuals(q, { idLookup: true })
                 }
                 resolveSelection={applyPurchaserSelection}
                 selectionDisplay={(item) => partyIdRegDisplay(item, purchaserType)}

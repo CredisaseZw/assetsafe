@@ -18,6 +18,10 @@ REGISTRY_SETTINGS = {
     "EXTERNAL_REGISTRY_USERNAME": "lookup-user",
     "EXTERNAL_REGISTRY_TOKEN": "lookup-token",
     "EXTERNAL_REGISTRY_TIMEOUT": 5,
+    "BIU_COMPANY_BASE_URL": "https://biu.credi-safe.com/api",
+    "BIU_COMPANY_HEADER_NAME": "",
+    "BIU_COMPANY_HEADER_VALUE": "",
+    "BIU_COMPANY_TIMEOUT": 5,
 }
 
 
@@ -49,6 +53,15 @@ class IndividualSearchMergeAPITest(APITestCase):
         mock_client_cls.return_value.search_individuals.assert_not_called()
 
     @patch("apps.individuals.api.views.ExternalRegistryClient")
+    def test_live_id_typing_skips_external_without_id_lookup(self, mock_client_cls):
+        mock_client_cls.return_value.is_configured = True
+        response = self.client.get(
+            "/api/individuals/search/", {"q": "12-345678-A-12"}
+        )
+        self.assertEqual(response.status_code, 200)
+        mock_client_cls.return_value.search_individuals.assert_not_called()
+
+    @patch("apps.individuals.api.views.ExternalRegistryClient")
     def test_id_search_merges_distinct_external(self, mock_client_cls):
         mock_client = mock_client_cls.return_value
         mock_client.is_configured = True
@@ -64,16 +77,16 @@ class IndividualSearchMergeAPITest(APITestCase):
             }
         ]
 
-        # Local also matches via last_name/first_name? Use ID that won't hit local name filter.
         # Searching 12345678A12 won't match local 082047823Q29.
         response = self.client.get(
-            "/api/individuals/search/", {"q": "12-345678-A-12"}
+            "/api/individuals/search/",
+            {"q": "12-345678-A-12", "id_lookup": "1"},
         )
         self.assertEqual(response.status_code, 200)
         data = response.json()
         self.assertEqual(len(data), 1)
         self.assertEqual(data[0]["source"], "external")
-        mock_client.search_individuals.assert_called_once_with("12345678A12")
+        mock_client.search_individuals.assert_called_once_with("12-345678-A-12")
 
     @patch("apps.individuals.api.views.ExternalRegistryClient")
     def test_id_search_does_not_duplicate_same_local_id(self, mock_client_cls):
@@ -91,12 +104,39 @@ class IndividualSearchMergeAPITest(APITestCase):
         ]
 
         response = self.client.get(
-            "/api/individuals/search/", {"q": "08-2047823-Q-29"}
+            "/api/individuals/search/",
+            {"q": "08-2047823-Q-29", "id_lookup": "1"},
         )
         self.assertEqual(response.status_code, 200)
         data = response.json()
         self.assertEqual(len(data), 1)
         self.assertEqual(data[0]["id"], self.local.id)
+
+    @patch("apps.individuals.api.views.ExternalRegistryClient")
+    def test_passport_commit_calls_external(self, mock_client_cls):
+        mock_client = mock_client_cls.return_value
+        mock_client.is_configured = True
+        mock_client.search_individuals.return_value = [
+            {
+                "id": None,
+                "source": "external",
+                "external_reference": "AB1234567",
+                "first_name": "PAT",
+                "last_name": "PORT",
+                "identification_number": "AB1234567",
+                "identification_type": "passport",
+            }
+        ]
+
+        response = self.client.get(
+            "/api/individuals/search/",
+            {"q": "AB1234567", "id_lookup": "1"},
+        )
+        self.assertEqual(response.status_code, 200)
+        data = response.json()
+        self.assertEqual(len(data), 1)
+        self.assertEqual(data[0]["source"], "external")
+        mock_client.search_individuals.assert_called_once_with("AB1234567")
 
 
 @override_settings(**REGISTRY_SETTINGS)
@@ -125,6 +165,7 @@ class CompanySearchMergeAPITest(APITestCase):
     def test_company_search_merges_local_and_external(self, mock_client_cls):
         mock_client = mock_client_cls.return_value
         mock_client.is_configured = True
+        mock_client.is_biu_configured = False
         mock_client.search_companies.return_value = [
             {
                 "id": None,
@@ -161,6 +202,7 @@ class CompanySearchMergeAPITest(APITestCase):
 
         mock_client = mock_client_cls.return_value
         mock_client.is_configured = True
+        mock_client.is_biu_configured = False
         mock_client.search_companies.return_value = [
             {
                 "id": None,
@@ -193,6 +235,7 @@ class CompanySearchMergeAPITest(APITestCase):
 
         mock_client = mock_client_cls.return_value
         mock_client.is_configured = True
+        mock_client.is_biu_configured = False
         mock_client.search_companies.return_value = [
             {
                 "id": None,
@@ -212,3 +255,33 @@ class CompanySearchMergeAPITest(APITestCase):
         data = response.json()
         self.assertEqual(len(data), 1)
         self.assertEqual(data[0]["id"], self.branch.id)
+
+    @patch("apps.companies.api.views.ExternalRegistryClient")
+    def test_company_search_merges_biu_results(self, mock_client_cls):
+        mock_client = mock_client_cls.return_value
+        mock_client.is_configured = False
+        mock_client.is_biu_configured = True
+        mock_client.search_biu_companies.return_value = [
+            {
+                "id": None,
+                "source": "external",
+                "external_reference": "80995A0222026",
+                "branch_name": "HUNYANI PAPER & PACKAGING (1997) LIMITED",
+                "company": {
+                    "registration_number": "827/7/1932",
+                    "registration_name": "HUNYANI PAPER & PACKAGING (1997) LIMITED",
+                    "external_reference": "80995A0222026",
+                    "re_registration_number": "80995A0222026",
+                },
+            }
+        ]
+
+        response = self.client.get(
+            "/api/companies/branches/search/", {"q": "80995A0222026"}
+        )
+        self.assertEqual(response.status_code, 200)
+        data = response.json()
+        self.assertEqual(len(data), 1)
+        self.assertEqual(data[0]["source"], "external")
+        self.assertEqual(data[0]["external_reference"], "80995A0222026")
+        mock_client.search_biu_companies.assert_called_once_with("80995A0222026")
