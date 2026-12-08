@@ -207,17 +207,12 @@ class IndividualViewSet(BaseViewSet):
         queryset = self.filter_queryset(self.get_queryset())[:25]
         local_results = list(self.get_serializer(queryset, many=True).data)
 
-        # External person lookup only on committed ID search (Enter / blur).
-        id_lookup = (
-            request.query_params.get("id_lookup", "").strip().lower()
-            in {"1", "true", "yes"}
-        )
-
+        # FP3 lookup runs on the same search as typing. search_individuals
+        # only calls lookup-person for a national ID or passport, not a name.
         external_results: list = []
-        if id_lookup:
-            client = ExternalRegistryClient()
-            if client.is_configured:
-                external_results = client.search_individuals(search_key)
+        client = ExternalRegistryClient()
+        if client.is_configured:
+            external_results = client.search_individuals(search_key)
 
         merged = merge_individual_search_results(local_results, external_results)
         return self._create_rendered_response(merged, status.HTTP_200_OK)
