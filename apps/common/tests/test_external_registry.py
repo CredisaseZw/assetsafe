@@ -509,7 +509,7 @@ class BiuCompanyClientTests(SimpleTestCase):
     def test_search_biu_companies_maps_payload(self, mock_request):
         response = MagicMock()
         response.raise_for_status = MagicMock()
-        response.json.return_value = BIU_COMPANY_PAYLOAD
+        response.json.return_value = [BIU_COMPANY_PAYLOAD]
         mock_request.return_value = response
 
         results = ExternalRegistryClient().search_biu_companies("80995A0222026")
@@ -559,7 +559,7 @@ class BiuCompanyClientTests(SimpleTestCase):
 
         biu_hit = MagicMock()
         biu_hit.raise_for_status = MagicMock()
-        biu_hit.json.return_value = BIU_COMPANY_PAYLOAD
+        biu_hit.json.return_value = [BIU_COMPANY_PAYLOAD]
 
         mock_request.side_effect = [lookup_miss, biu_hit]
 
@@ -567,6 +567,45 @@ class BiuCompanyClientTests(SimpleTestCase):
         self.assertIsNotNone(record)
         self.assertEqual(record["external_reference"], "80995A0222026")
         self.assertEqual(record["company"]["registration_number"], "827/7/1932")
+
+    @patch("apps.common.services.external_registry.requests.request")
+    def test_search_biu_companies_maps_multiple_and_caps_at_10(self, mock_request):
+        rows = []
+        for i in range(12):
+            row = dict(BIU_COMPANY_PAYLOAD)
+            row["id"] = 100 + i
+            row["registered_name"] = f"HUNYANI COMPANY {i}"
+            row["registration_number"] = f"{i}/2000"
+            row["re_registration_number"] = None
+            rows.append(row)
+        rows.insert(1, "not-a-company")
+        rows.insert(2, {"id": 999})
+
+        response = MagicMock()
+        response.raise_for_status = MagicMock()
+        response.json.return_value = rows
+        mock_request.return_value = response
+
+        results = ExternalRegistryClient().search_biu_companies("HUNYANI")
+
+        mock_request.assert_called_once()
+        self.assertEqual(len(results), 10)
+        self.assertEqual(
+            [r["branch_name"] for r in results],
+            [f"HUNYANI COMPANY {i}" for i in range(10)],
+        )
+
+    @patch("apps.common.services.external_registry.requests.request")
+    def test_search_biu_companies_accepts_single_dict_payload(self, mock_request):
+        response = MagicMock()
+        response.raise_for_status = MagicMock()
+        response.json.return_value = BIU_COMPANY_PAYLOAD
+        mock_request.return_value = response
+
+        results = ExternalRegistryClient().search_biu_companies("80995A0222026")
+
+        self.assertEqual(len(results), 1)
+        self.assertEqual(results[0]["company"]["registration_number"], "827/7/1932")
 
     def test_merge_dedupes_biu_and_lookup_by_registration_number(self):
         lookup_row = {

@@ -44,22 +44,26 @@ class IndividualSearchMergeAPITest(APITestCase):
 
     @patch("apps.individuals.api.views.ExternalRegistryClient")
     def test_name_search_returns_local_only(self, mock_client_cls):
-        mock_client_cls.return_value.is_configured = True
-        response = self.client.get("/api/individuals/search/", {"q": "Local"})
+        mock_client = mock_client_cls.return_value
+        mock_client.is_configured = True
+        mock_client.search_individuals.return_value = []
+        response = self.client.get("/api/individuals/search/", {"q": "Local Match"})
         self.assertEqual(response.status_code, 200)
         data = response.json()
         self.assertEqual(len(data), 1)
         self.assertEqual(data[0]["id"], self.local.id)
-        mock_client_cls.return_value.search_individuals.assert_not_called()
+        mock_client.search_individuals.assert_called_once_with("Local Match")
 
     @patch("apps.individuals.api.views.ExternalRegistryClient")
-    def test_live_id_typing_skips_external_without_id_lookup(self, mock_client_cls):
-        mock_client_cls.return_value.is_configured = True
+    def test_live_id_typing_calls_external(self, mock_client_cls):
+        mock_client = mock_client_cls.return_value
+        mock_client.is_configured = True
+        mock_client.search_individuals.return_value = []
         response = self.client.get(
             "/api/individuals/search/", {"q": "12-345678-A-12"}
         )
         self.assertEqual(response.status_code, 200)
-        mock_client_cls.return_value.search_individuals.assert_not_called()
+        mock_client.search_individuals.assert_called_once_with("12-345678-A-12")
 
     @patch("apps.individuals.api.views.ExternalRegistryClient")
     def test_id_search_merges_distinct_external(self, mock_client_cls):

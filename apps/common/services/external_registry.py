@@ -542,7 +542,7 @@ class ExternalRegistryClient:
         return [self._map_company_branch(company)]
 
     def search_biu_companies(self, query: str) -> list[dict[str, Any]]:
-        """Search CrediSafe BIU retrieve-company (returns the company object directly)."""
+        """Search CrediSafe BIU retrieve-company (returns a list of company objects)."""
         q = (query or "").strip()
         if not q:
             return []
@@ -551,10 +551,22 @@ class ExternalRegistryClient:
             "/retrieve-company/",
             params={"search": q},
         )
-        if not isinstance(payload, dict):
+        if isinstance(payload, list):
+            rows = payload
+        elif isinstance(payload, dict):
+            rows = [payload]
+        else:
             return []
-        mapped = self._map_biu_company(payload)
-        return [mapped] if mapped else []
+        results: list[dict[str, Any]] = []
+        for row in rows:
+            if not isinstance(row, dict):
+                continue
+            mapped = self._map_biu_company(row)
+            if mapped:
+                results.append(mapped)
+            if len(results) >= 10:
+                break
+        return results
 
     def get_individual(self, external_reference: str) -> dict[str, Any] | None:
         ref = (external_reference or "").strip()
