@@ -184,10 +184,14 @@ class HirePurchaseRegistration(BaseModelWithUser):
 
     # ---- Agreement window ----
     agreement_start_date = models.DateField(
+        null=True,
+        blank=True,
         db_index=True,
         verbose_name=_("Agreement Start Date"),
     )
     agreement_end_date = models.DateField(
+        null=True,
+        blank=True,
         db_index=True,
         verbose_name=_("Agreement End Date"),
     )
@@ -331,6 +335,8 @@ class HirePurchaseRegistration(BaseModelWithUser):
 
     def is_active(self) -> bool:
         """Returns ``True`` when today falls within the agreement window."""
+        if self.agreement_end_date is None:
+            return True
         return timezone.now().date() <= self.agreement_end_date
 
     def is_pending_closure(self) -> bool:
@@ -340,6 +346,7 @@ class HirePurchaseRegistration(BaseModelWithUser):
         "Pending Closure Confirmation" metric on the HP dashboard
         """
         return (
-            timezone.now().date() > self.agreement_end_date
+            self.agreement_end_date is not None
+            and timezone.now().date() > self.agreement_end_date
             and not self.closure_confirmed
         )

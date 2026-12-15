@@ -291,7 +291,7 @@ class HirePurchaseRegistrationViewSet(BaseViewSet):
         )
 
         active_filter = Q(
-            agreement_end_date__gte=today,
+            Q(agreement_end_date__gte=today) | Q(agreement_end_date__isnull=True),
             closure_confirmed=False,
             created_by__client=request.user.client,
         )

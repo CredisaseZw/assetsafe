@@ -188,10 +188,16 @@ class CollateralRegistration(BaseModelWithUser):
 
     # ---- Agreement window ----
     agreement_start_date = models.DateField(
-        db_index=True, verbose_name=_("Agreement Start Date")
+        null=True,
+        blank=True,
+        db_index=True,
+        verbose_name=_("Agreement Start Date"),
     )
     agreement_end_date = models.DateField(
-        db_index=True, verbose_name=_("Agreement End Date")
+        null=True,
+        blank=True,
+        db_index=True,
+        verbose_name=_("Agreement End Date"),
     )
     lodge_date = models.DateField(
         auto_now_add=True,
@@ -414,9 +420,15 @@ class CollateralRegistration(BaseModelWithUser):
     # ------------------------------------------------------------------
 
     def is_active(self) -> bool:
-        """Returns ``True`` when today falls within the agreement window."""
+        """Returns ``True`` when today falls within the agreement window.
+        A missing start/end date means the agreement has no bound on that side.
+        """
         today = timezone.now().date()
-        return self.agreement_start_date <= today <= self.agreement_end_date
+        if self.agreement_start_date and self.agreement_start_date > today:
+            return False
+        if self.agreement_end_date and self.agreement_end_date < today:
+            return False
+        return True
 
     def is_pending_discharge(self) -> bool:
         """
@@ -425,5 +437,7 @@ class CollateralRegistration(BaseModelWithUser):
         These are the records counted in the "Pending Discharge Confirmation"
         """
         return (
-            timezone.now().date() > self.agreement_end_date and not self.is_discharged
+            self.agreement_end_date is not None
+            and timezone.now().date() > self.agreement_end_date
+            and not self.is_discharged
         )

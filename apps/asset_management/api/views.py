@@ -7,7 +7,7 @@ from __future__ import annotations
 
 import logging
 
-from django.db.models import Count, QuerySet, Sum
+from django.db.models import Count, Q, QuerySet, Sum
 from django.utils import timezone
 from rest_framework import filters, status
 from rest_framework.decorators import action
@@ -166,8 +166,10 @@ class AssetRegistrationViewSet(BaseViewSet):
             if not show_all:
                 today = timezone.now().date()
                 queryset = queryset.filter(
-                    subscription_start_date__lte=today,
-                    subscription_end_date__gte=today,
+                    Q(subscription_start_date__lte=today)
+                    | Q(subscription_start_date__isnull=True),
+                    Q(subscription_end_date__gte=today)
+                    | Q(subscription_end_date__isnull=True),
                     is_closed=False,
                 )
             elif show_all:
@@ -391,8 +393,10 @@ class AssetRegistrationViewSet(BaseViewSet):
 
             today = timezone.now().date()
             active_qs: QuerySet[AssetRegistration] = AssetRegistration.objects.filter(
-                subscription_start_date__lte=today,
-                subscription_end_date__gte=today,
+                Q(subscription_start_date__lte=today)
+                | Q(subscription_start_date__isnull=True),
+                Q(subscription_end_date__gte=today)
+                | Q(subscription_end_date__isnull=True),
                 is_closed=False,
             )
             aggregates: dict = active_qs.aggregate(

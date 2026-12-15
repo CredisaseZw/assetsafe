@@ -76,8 +76,8 @@ const schema = z
     currency: z.string().min(1, 'Currency is required'),
     estimated_value: z.coerce.number().min(0),
     location_address: z.string().optional(),
-    subscription_start_date: z.string().min(1, 'Required'),
-    subscription_end_date: z.string().min(1, 'Required'),
+    subscription_start_date: z.string().optional(),
+    subscription_end_date: z.string().optional(),
     under_custody: z.boolean().optional(),
     custodian_type: z.string().optional(),
     custodian_id: z.number().optional(),
@@ -1038,7 +1038,10 @@ export function AssetRegistryForm({
                   error={errors.imei?.message}
                 />
               ) : (
-                <Input label="Serial Number" {...register('serial_number')} />
+                <Input
+                  label="Reg. Number/Serial Number"
+                  {...register('serial_number')}
+                />
               )}
             </>
           )}
@@ -1136,7 +1139,6 @@ export function AssetRegistryForm({
                 onChange={field.onChange}
                 onBlur={field.onBlur}
                 error={fieldState.error?.message}
-                required
               />
             )}
           />
@@ -1150,7 +1152,6 @@ export function AssetRegistryForm({
                 onChange={field.onChange}
                 onBlur={field.onBlur}
                 error={fieldState.error?.message}
-                required
               />
             )}
           />

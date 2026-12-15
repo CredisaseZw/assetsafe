@@ -434,6 +434,16 @@ class StandSaleTransitionReadSerializer(serializers.ModelSerializer):
         return None
 
 
+def _blank_dates_to_none(data):
+    """Treat empty-string subscription_start_date/subscription_end_date as null so the dates can be left blank."""
+    if hasattr(data, "get") and any(data.get(k) == "" for k in ("subscription_start_date", "subscription_end_date")):
+        data = data.copy()
+        for key in ("subscription_start_date", "subscription_end_date"):
+            if data.get(key) == "":
+                data[key] = None
+    return data
+
+
 class AssetRegistrationSerializer(serializers.ModelSerializer):
     is_active = serializers.SerializerMethodField(read_only=True)
     owner_display = serializers.SerializerMethodField(read_only=True)
@@ -454,6 +464,10 @@ class AssetRegistrationSerializer(serializers.ModelSerializer):
     class Meta:
         model = AssetRegistration
         fields = "__all__"
+        extra_kwargs = {
+            "subscription_start_date": {"required": False, "allow_null": True},
+            "subscription_end_date": {"required": False, "allow_null": True},
+        }
         read_only_fields = [
             "id",
             "registration_number",
@@ -463,6 +477,9 @@ class AssetRegistrationSerializer(serializers.ModelSerializer):
             "is_closed",
             "closed_at",
         ]
+
+    def to_internal_value(self, data):
+        return super().to_internal_value(_blank_dates_to_none(data))
 
     def get_is_active(self, obj: AssetRegistration) -> bool:
         return obj.is_active()
@@ -1025,7 +1042,8 @@ class AssetRegistrationListSerializer(AssetRegistrationSerializer):
     def get_primary_identifier(self, obj: AssetRegistration) -> str:
         if obj.asset_category == BaseAssetType.VEHICLES:
             vehicle = getattr(obj, "vehicle", None)
-            return vehicle.mv_registration_number if vehicle else ""
+            mv = (vehicle.mv_registration_number if vehicle else "") or ""
+            return mv or obj.serial_number or ""
         if obj.asset_category == BaseAssetType.MOBILES:
             mobile = getattr(obj, "mobile", None)
             if mobile:

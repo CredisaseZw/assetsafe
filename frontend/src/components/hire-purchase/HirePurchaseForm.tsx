@@ -58,8 +58,8 @@ const hpCoreSchema = z.object({
   instalment_date: optionalInstalmentDay,
   total_paid_to_date: z.coerce.number().min(0),
   balance: z.coerce.number().min(0),
-  start_date: z.string().min(1),
-  end_date: z.string().min(1),
+  start_date: z.string().optional(),
+  end_date: z.string().optional(),
 });
 
 const staffHpSchema = hpCoreSchema.extend({
@@ -881,7 +881,10 @@ export function HirePurchaseForm({
               ),
             )}
           </Select>
-          <Input label="Serial Number" {...register('reg_serial_number')} />
+          <Input
+            label="Reg. Number/Serial Number"
+            {...register('reg_serial_number')}
+          />
           {isVehicle && (
             <>
               <Input label="Chassis Number" {...register('chassis_number')} />
@@ -949,7 +952,6 @@ export function HirePurchaseForm({
                 onChange={field.onChange}
                 onBlur={field.onBlur}
                 error={fieldState.error?.message}
-                required
               />
             )}
           />
@@ -963,7 +965,6 @@ export function HirePurchaseForm({
                 onChange={field.onChange}
                 onBlur={field.onBlur}
                 error={fieldState.error?.message}
-                required
               />
             )}
           />

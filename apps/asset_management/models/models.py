@@ -176,9 +176,13 @@ class AssetRegistration(BaseModelWithUser):
         verbose_name=_("Lodge Date"),
     )
     subscription_start_date = models.DateField(
+        null=True,
+        blank=True,
         verbose_name=_("Subscription Start Date"),
     )
     subscription_end_date = models.DateField(
+        null=True,
+        blank=True,
         verbose_name=_("Subscription End Date"),
     )
     is_closed = models.BooleanField(
@@ -228,8 +232,13 @@ class AssetRegistration(BaseModelWithUser):
         return f"{self.registration_number} — {desc or self.asset_type} ({owner})"
 
     def is_active(self) -> bool:
+        """A missing start/end date means the subscription has no bound on that side."""
         today = timezone.now().date()
-        return self.subscription_start_date <= today <= self.subscription_end_date
+        if self.subscription_start_date and self.subscription_start_date > today:
+            return False
+        if self.subscription_end_date and self.subscription_end_date < today:
+            return False
+        return True
 
     def is_under_custody(self) -> bool:
         return bool(self.custody_type)

@@ -27,6 +27,16 @@ from django.core.exceptions import ValidationError as DjangoValidationError
 # ---------------------------------------------------------------------------
 
 
+def _blank_dates_to_none(data):
+    """Treat empty-string agreement_start_date/agreement_end_date as null so the dates can be left blank."""
+    if hasattr(data, "get") and any(data.get(k) == "" for k in ("agreement_start_date", "agreement_end_date")):
+        data = data.copy()
+        for key in ("agreement_start_date", "agreement_end_date"):
+            if data.get(key) == "":
+                data[key] = None
+    return data
+
+
 class CollateralRegistrationSerializer(serializers.ModelSerializer):
     """
     Full read-write serializer for :class:`~collateral.models.CollateralRegistration`.
@@ -98,6 +108,8 @@ class CollateralRegistrationSerializer(serializers.ModelSerializer):
             "is_active",
         ]
         extra_kwargs = {
+            "agreement_start_date": {"required": False, "allow_null": True},
+            "agreement_end_date": {"required": False, "allow_null": True},
             "balance": {"required": False},
             "data_source_name": {"required": False, "allow_blank": True},
             "data_source_position": {"required": False, "allow_blank": True},
@@ -274,6 +286,9 @@ class CollateralRegistrationSerializer(serializers.ModelSerializer):
     # ------------------------------------------------------------------
     # Cross-field validation
     # ------------------------------------------------------------------
+
+    def to_internal_value(self, data):
+        return super().to_internal_value(_blank_dates_to_none(data))
 
     def validate(self, attrs: dict) -> dict:
         """
@@ -569,5 +584,5 @@ class CollateralRegistrationListSerializer(CollateralRegistrationSerializer):
     def get_primary_identifier(self, obj: CollateralRegistration) -> str:
         """Gets the primary identifier for the asset, which is the MV registration number for vehicles or the serial number for other asset types."""
         if obj.asset_category == "vehicles":
-            return obj.asset_registration_number
+            return obj.asset_registration_number or obj.serial_number
         return obj.serial_number
