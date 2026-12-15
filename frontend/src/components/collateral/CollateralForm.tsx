@@ -57,8 +57,8 @@ const collateralCoreSchema = z.object({
   instalment_amount: z.coerce.number().min(0),
   instalment_date: z.coerce.number().min(1).max(31),
   total_paid_to_date: z.coerce.number().min(0),
-  start_date: z.string().min(1),
-  end_date: z.string().min(1),
+  start_date: z.string().optional(),
+  end_date: z.string().optional(),
 });
 
 const staffCollateralSchema = collateralCoreSchema.extend({
@@ -874,7 +874,10 @@ export function CollateralForm({
             disabled={!isVehicle}
             className={!isVehicle ? 'bg-slate-100' : ''}
           />
-          <Input label="Serial Number" {...register('serial_number')} />
+          <Input
+            label="Reg. Number/Serial Number"
+            {...register('serial_number')}
+          />
         </div>
 
         {/* ── Financial Details ── */}
@@ -942,7 +945,6 @@ export function CollateralForm({
                 onChange={field.onChange}
                 onBlur={field.onBlur}
                 error={fieldState.error?.message}
-                required
               />
             )}
           />
@@ -956,7 +958,6 @@ export function CollateralForm({
                 onChange={field.onChange}
                 onBlur={field.onBlur}
                 error={fieldState.error?.message}
-                required
               />
             )}
           />

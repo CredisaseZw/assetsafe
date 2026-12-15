@@ -74,7 +74,9 @@ def search_assets(query: str, search_field: SearchField) -> list[EnquiryHit]:
     elif search_field == "serial_number":
         col_qs = col_qs.filter(_iexact("serial_number", term))
     elif search_field == "registration_number":
-        col_qs = col_qs.filter(_iexact("asset_registration_number", term))
+        col_qs = col_qs.filter(
+            _iexact("asset_registration_number", term) | _iexact("serial_number", term)
+        )
     elif search_field == "chassis_number":
         col_qs = col_qs.filter(_iexact("chassis_number", term))
     elif search_field == "engine_number":
@@ -105,7 +107,9 @@ def search_assets(query: str, search_field: SearchField) -> list[EnquiryHit]:
     elif search_field == "serial_number":
         hp_qs = hp_qs.filter(_iexact("serial_number", term))
     elif search_field == "registration_number":
-        hp_qs = hp_qs.filter(_iexact("mv_registration_number", term))
+        hp_qs = hp_qs.filter(
+            _iexact("mv_registration_number", term) | _iexact("serial_number", term)
+        )
     elif search_field == "chassis_number":
         hp_qs = hp_qs.filter(_iexact("chassis_number", term))
     elif search_field == "engine_number":
@@ -143,7 +147,11 @@ def search_assets(query: str, search_field: SearchField) -> list[EnquiryHit]:
     elif search_field == "serial_number":
         ar_qs = ar_qs.filter(_iexact("serial_number", term))
     elif search_field == "registration_number":
-        ar_qs = ar_qs.filter(_iexact("vehicle__mv_registration_number", term))
+        # Vehicles added via +Add store the plate in serial_number, so match both.
+        ar_qs = ar_qs.filter(
+            _iexact("vehicle__mv_registration_number", term)
+            | _iexact("serial_number", term)
+        )
     elif search_field == "chassis_number":
         ar_qs = ar_qs.filter(_iexact("vehicle__chassis_number", term))
     elif search_field == "engine_number":
@@ -187,7 +195,9 @@ def _asset_description(row: AssetRegistration) -> str:
 def _asset_reg_or_serial(row: AssetRegistration) -> str:
     if row.asset_category == BaseAssetType.VEHICLES:
         vehicle = getattr(row, "vehicle", None)
-        return vehicle.mv_registration_number if vehicle else ""
+        mv = (vehicle.mv_registration_number if vehicle else "") or ""
+        # Vehicles added via +Add store the plate in serial_number.
+        return mv or row.serial_number or ""
     if row.asset_category == BaseAssetType.MOBILES:
         mobile = getattr(row, "mobile", None)
         return mobile.imei if mobile else ""

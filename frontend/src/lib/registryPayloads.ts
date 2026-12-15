@@ -25,8 +25,8 @@ export function mapAssetFormToApi(data: Record<string, unknown>) {
     currency: data.currency,
     estimated_value: data.estimated_value,
     location_address: typedAsset ? '' : data.location_address,
-    subscription_start_date: data.subscription_start_date,
-    subscription_end_date: data.subscription_end_date,
+    subscription_start_date: blankToNull(data.subscription_start_date),
+    subscription_end_date: blankToNull(data.subscription_end_date),
     owner_asset_number: data.owner_asset_number ?? '',
     serial_number: isMobile ? '' : (data.serial_number ?? ''),
     custody_type: typedAsset ? '' : (data.custody_type ?? ''),
@@ -152,8 +152,8 @@ export function mapCollateralFormToApi(data: Record<string, unknown>) {
     instalment_amount: data.instalment_amount,
     instalment_day: data.instalment_date,
     total_paid_to_date: data.total_paid_to_date,
-    agreement_start_date: data.start_date,
-    agreement_end_date: data.end_date,
+    agreement_start_date: blankToNull(data.start_date),
+    agreement_end_date: blankToNull(data.end_date),
   };
 }
 
@@ -192,8 +192,8 @@ export function mapHirePurchaseFormToApi(data: Record<string, unknown>) {
     instalment_day: blankToNull(data.instalment_date),
     total_paid_to_date: data.total_paid_to_date,
     balance: data.balance,
-    agreement_start_date: data.start_date,
-    agreement_end_date: data.end_date,
+    agreement_start_date: blankToNull(data.start_date),
+    agreement_end_date: blankToNull(data.end_date),
     ...(data.data_source_user_id
       ? { data_source_user_id: data.data_source_user_id }
       : {}),

@@ -22,6 +22,16 @@ from django.core.exceptions import ValidationError as DjangoValidationError
 # ---------------------------------------------------------------------------
 
 
+def _blank_dates_to_none(data):
+    """Treat empty-string agreement_start_date/agreement_end_date as null so the dates can be left blank."""
+    if hasattr(data, "get") and any(data.get(k) == "" for k in ("agreement_start_date", "agreement_end_date")):
+        data = data.copy()
+        for key in ("agreement_start_date", "agreement_end_date"):
+            if data.get(key) == "":
+                data[key] = None
+    return data
+
+
 class HirePurchaseRegistrationSerializer(serializers.ModelSerializer):
     """
     Full read-write serializer for
@@ -102,6 +112,8 @@ class HirePurchaseRegistrationSerializer(serializers.ModelSerializer):
             "data_source_display",
         ]
         extra_kwargs = {
+            "agreement_start_date": {"required": False, "allow_null": True},
+            "agreement_end_date": {"required": False, "allow_null": True},
             "mv_registration_number": {"required": False},
             "serial_number": {"required": False},
             "make": {"required": False},
@@ -182,6 +194,9 @@ class HirePurchaseRegistrationSerializer(serializers.ModelSerializer):
     # ------------------------------------------------------------------
     # Cross-field validation
     # ------------------------------------------------------------------
+
+    def to_internal_value(self, data):
+        return super().to_internal_value(_blank_dates_to_none(data))
 
     def validate(self, attrs: dict) -> dict:
         """

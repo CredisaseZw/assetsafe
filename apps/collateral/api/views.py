@@ -319,10 +319,13 @@ class CollateralRegistrationViewSet(BaseViewSet):
             request.user,
         )
 
-        active_filter = Q(
-            agreement_start_date__lte=today,
-            agreement_end_date__gte=today,
-            is_discharged=False,
+        active_filter = (
+            Q(
+                Q(agreement_start_date__lte=today)
+                | Q(agreement_start_date__isnull=True)
+            )
+            & Q(Q(agreement_end_date__gte=today) | Q(agreement_end_date__isnull=True))
+            & Q(is_discharged=False)
         )
         aggregates: dict = qs.aggregate(
             active_agreements=Count("id", filter=active_filter),
